@@ -22,18 +22,21 @@ env:
 
 jobs:
   build-unsigned-ipa:
-    runs-on: macos-latest
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Select Xcode version
+      - name: Select Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          ls /Applications | grep -i xcode
+          sudo xcode-select -s "/Applications/Xcode_16.4.app/Contents/Developer" || \
+          sudo xcode-select -s "/Applications/Xcode_16.2.app/Contents/Developer" || \
+          sudo xcode-select -s "/Applications/Xcode.app/Contents/Developer" || true
           xcodebuild -version
 
-      - name: Resolve dependencies (SPM if used)
+      - name: Resolve dependencies
         run: |
           if [[ "${{ env.PROJECT_PATH }}" == *.xcworkspace ]]; then
             xcodebuild -resolvePackageDependencies -workspace "${{ env.PROJECT_PATH }}" -scheme "${{ env.SCHEME_NAME }}"
@@ -58,12 +61,13 @@ jobs:
             -configuration "$CONFIG" \
             -sdk iphoneos \
             -derivedDataPath "$DERIVED_DATA" \
+            -destination "generic/platform=iOS" \
             ARCHS="arm64" \
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=NO
+            CODE_SIGN_IDENTITY="-" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
 
           APP_PATH=$(find "$DERIVED_DATA/Build/Products/${CONFIG}-iphoneos" -maxdepth 1 -name "*.app" | head -n 1)
           echo "Found app at: $APP_PATH"
@@ -73,10 +77,8 @@ jobs:
           mkdir -p Payload build_ipa
           cp -R "$APP_PATH" "Payload/${APP_NAME}.app"
 
-          # Drop signatures so GBox/ESign can sign it
           rm -rf "Payload/${APP_NAME}.app/_CodeSignature"
-          rm -rf "Payload/${APP_NAME}.app/PlugIns"/*.appex/_CodeSignature 2>/dev/null || true
-          find "Payload/${APP_NAME}.app" -name "*.mobileprovision" -delete 2>/dev/null || true
+          find "Payload/${APP_NAME}.app" -name "*.appex" -type d -exec rm -rf "{}" \; 2>/dev/null || true
           find "Payload/${APP_NAME}.app" -name "embedded.mobileprovision" -delete 2>/dev/null || true
 
           zip -qry "build_ipa/${APP_NAME}-unsigned.ipa" Payload
