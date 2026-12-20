@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       configuration:
-        description: "Build configuration (Release or Debug)"
+        description: "Build configuration"
         required: true
         default: "Release"
         type: choice
@@ -15,34 +15,24 @@ on:
     branches:
       - main
 
+permissions:
+  contents: write
+
 env:
   PROJECT_PATH: "ThreeOneOSFive.xcodeproj"
   SCHEME_NAME: "3105"
   APP_NAME: "3105"
 
 jobs:
-  build-unsigned-ipa:
+  build:
     runs-on: macos-15
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Select Xcode
+      - name: Checkout (manual, no actions/)
         run: |
-          ls /Applications | grep -i xcode
-          sudo xcode-select -s "/Applications/Xcode_16.4.app/Contents/Developer" || \
-          sudo xcode-select -s "/Applications/Xcode_16.2.app/Contents/Developer" || \
-          sudo xcode-select -s "/Applications/Xcode.app/Contents/Developer" || true
-          xcodebuild -version
-
-      - name: Resolve dependencies
-        run: |
-          if [[ "${{ env.PROJECT_PATH }}" == *.xcworkspace ]]; then
-            xcodebuild -resolvePackageDependencies -workspace "${{ env.PROJECT_PATH }}" -scheme "${{ env.SCHEME_NAME }}"
-          else
-            xcodebuild -resolvePackageDependencies -project "${{ env.PROJECT_PATH }}" -scheme "${{ env.SCHEME_NAME }}"
-          fi
+          git init
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth 1 origin "${GITHUB_SHA}"
+          git checkout FETCH_HEAD
 
       - name: Build Unsigned .app
         run: |
@@ -60,12 +50,11 @@ jobs:
             -scheme "${{ env.SCHEME_NAME }}" \
             -configuration "$CONFIG" \
             -sdk iphoneos \
-            -derivedDataPath "$DERIVED_DATA" \
             -destination "generic/platform=iOS" \
+            -derivedDataPath "$DERIVED_DATA" \
             ARCHS="arm64" \
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="-" \
             AD_HOC_CODE_SIGNING_ALLOWED=YES
 
@@ -83,9 +72,11 @@ jobs:
 
           zip -qry "build_ipa/${APP_NAME}-unsigned.ipa" Payload
 
-      - name: Upload Unsigned IPA Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: unsigned-ipa
-          path: build_ipa/*.ipa
-          retention-days: 7
+      - name: Upload IPA to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ipa-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" "build_ipa/${APP_NAME}-unsigned.ipa" \
+            --title "$TAG" \
+            --notes "Unsigned IPA build ${GITHUB_RUN_NUMBER}"
